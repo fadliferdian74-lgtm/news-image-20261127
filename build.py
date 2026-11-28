@@ -754,25 +754,25 @@ ONELINERS = [
     (16, "Mecca pact states condemn Houthi attacks on Saudi Arabia at an Islamabad meeting", "AL JAZEERA, THE HINDU"),
     (17, "Iran calls Thursday\u2019s Kuwait drone deaths a Ukrainian \u201cfalse flag\u201d; Rome and Kuwait blame Tehran", "NY POST, FOX NEWS"),
     (18, "Baghdad orders a federal takeover of Kurdish oil exports and border crossings", "AL JAZEERA, OILPRICE"),
-    (19, "US plan for new tariffs draws pushback, including from Japan", "JAPAN TIMES, BBC"),
+    (19, "US tariff plan draws pushback, including from Japan", "JAPAN TIMES, BBC"),
     (20, "Norse Atlantic grounds all flights and Poundland collapses, putting 11,000 jobs at risk", "BBC, SKY NEWS"),
     (21, "Germany approves its largest defence rise since the Cold War", "EL PA\u00cdS, CNBC"),
     (22, "Estonia to shut its Russia road crossings on 1 December; NATO jets scramble over a Latvia drone", "EURONEWS, LE FIGARO"),
-    (23, "Taiwan holds local elections on Saturday in a test for the Lai government", "GUARDIAN, ASAHI"),
+    (23, "Taiwan holds local elections Saturday in a test for Lai", "GUARDIAN, ASAHI"),
     (24, "Uganda begins testing a Moderna Ebola vaccine as the Congo outbreak grows", "ASHARQ, SCMP"),
-    (25, "Earth passes 2\u00b0C of warming for a seventh straight day, a first", "MERCOPRESS, PHYS.ORG"),
+    (25, "Earth passes 2\u00b0C warming for seventh straight day", "MERCOPRESS, PHYS.ORG"),
     (26, "UN warns hunger will deepen across 16 hotspots over six months", "CBC, NPR"),
-    (27, "Eight migrants found dead on a boat off the Canary Islands", "FOLHA, AL JAZEERA"),
-    (28, "Argentina bars its central bank from financing the government", "AL JAZEERA, STRAITS TIMES"),
-    (29, "Bangladesh garment workers clash with police over pay; 400 factories shut", "TBS, THE HINDU"),
+    (27, "Eight migrants found dead on a boat off Canary Islands", "FOLHA, AL JAZEERA"),
+    (28, "Argentina bars its central bank from funding state", "AL JAZEERA, STRAITS TIMES"),
+    (29, "Bangladesh garment workers clash with police over pay; 400 factories closed", "TBS, THE HINDU"),
     (30, "Lula picks banker Trabuco as finance minister", "MERCOPRESS, EL PA\u00cdS"),
     (31, "Mexico files a formal complaint over the DEA\u2019s cartel tip line", "AL JAZEERA, CBS"),
-    (32, "Venezuela to repeal the law barring opposition figures from office", "AL JAZEERA, EL PA\u00cdS"),
+    (32, "Venezuela to repeal law barring opposition from office", "AL JAZEERA, EL PA\u00cdS"),
     (33, "UK net migration falls to 77,000, down 60% in a year", "LE FIGARO, FOLHA"),
-    (34, "Costa Rica bars UN rapporteur Francesca Albanese from entry", "AL JAZEERA, MEE"),
+    (34, "Costa Rica bars UN rapporteur Albanese from entry", "AL JAZEERA, MEE"),
     (35, "Ireland beat Australia 38\u201314 in the Nations Championship finale", "BBC, ABC"),
-    (36, "Diesel tanker capsizes off Ibiza; one crew member dies, 16 rescued", "BBC, FRANCE 24"),
-    (37, "Indonesia ends the search for 14 missing miners after a flood kills 13", "AFP, BBC"),
+    (36, "Diesel tanker capsizes off Ibiza; 1 dead, 16 rescued", "BBC, FRANCE 24"),
+    (37, "Indonesia ends search for 14 missing miners after flood kills 13", "AFP, BBC"),
     (38, "Serbia sets a presidential vote for 27 December", "AL JAZEERA, AP"),
     (39, "New York Senate leader Andrea Stewart-Cousins dies at 76", "AP, NY SENATE"),
     (40, "Biden memoir sells about 21,000 copies in its first week", "AP, CIRCANA"),
@@ -1059,13 +1059,20 @@ def also_block(y):
                             anchor="middle"))
             avail = colw - 15
             tagw = tw(src, "sans_b", 7) + 5
-            ls = wrap(text_, "sans", 9, avail)[:2]
-            while ls and tw(ls[-1], "sans", 9) + tagw > avail:
-                words = ls[-1].split()
-                if len(words) <= 1:
-                    ls[-1] = words[0][:max(1, len(words[0]) - 2)] if words else ""
-                    break
-                ls[-1] = " ".join(words[:-1])
+            # Never silently drop words: a one-liner that cannot fit in
+            # two lines with its source tag beside the last line is a
+            # build error, not something to truncate (2026-11-28: the
+            # old code stripped words off the last line until the tag
+            # fit, losing e.g. "Islands", "office", "entry", "rescued").
+            ls = wrap(text_, "sans", 9, avail)
+            if len(ls) > 2:
+                raise ValueError(
+                    "one-liner #%d needs %d lines (max 2): %r"
+                    % (num, len(ls), text_))
+            if tw(ls[-1], "sans", 9) + tagw > avail:
+                raise ValueError(
+                    "one-liner #%d: source tag does not fit after the "
+                    "last line: %r" % (num, text_))
             for i, l in enumerate(ls):
                 out.append(text(x + 14, yy + 9 + i * 10.5, l, "sans", 9, BODY))
             ly = yy + (len(ls) - 1) * 10.5
@@ -1179,10 +1186,31 @@ def proof_sheets():
         print("wrote", name, os.path.getsize(os.path.join(HERE, name)), "bytes")
 
 
+def check_oneliners_in_svg(svg):
+    """Hard fail if any one-liner lost a word in rendering.
+
+    Reconstructs the page's displayed text from the SVG <text> elements
+    and requires every one-liner to appear in full. This is the second
+    line of defence behind the hard-fail in also_block(): even if a
+    future edit changes the layout, a truncated one-liner can never
+    reach entry.png silently again.
+    """
+    import re
+    from html import unescape
+    shown = " ".join(unescape(t) for t in
+                     re.findall(r"<text[^>]*>(.*?)</text>", svg, re.S))
+    shown = re.sub(r"\s+", " ", shown)
+    for num, text_, _src in ONELINERS:
+        if text_ not in shown:
+            raise ValueError("one-liner #%d not fully rendered: %r"
+                             % (num, text_))
+
+
 def main():
     svg = build_page_svg()
     with open(os.path.join(HERE, "page.svg"), "w") as f:
         f.write(svg)
+    check_oneliners_in_svg(svg)
     render_png(svg, os.path.join(HERE, "entry.png"))
     size = os.path.getsize(os.path.join(HERE, "entry.png"))
     if size > 1048576:
